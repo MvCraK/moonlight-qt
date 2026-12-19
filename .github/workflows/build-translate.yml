@@ -1,9 +1,8 @@
 name: Build Translate Resources
 
+# .qm 由上游的同名任务生成并随同步合入。本仓库只保留手动触发，
+# 否则会在 master 上另外提交一份二进制文件，给下次同步制造冲突。
 on:
-  push:
-    branches: [master]
-    paths: ['app/languages/*.ts']
   workflow_dispatch:
 
 jobs:

@@ -1,49 +1,101 @@
 name: Sync Moonlight V+ for PC
 on:
   schedule:
-    - cron: '27 * * * *'
+    # GitHub drops scheduled runs under load, especially near the top of the hour.
+    # Editing this line also re-registers the schedule after GitHub stops firing it.
+    - cron: '47 */2 * * *'
   workflow_dispatch:
 permissions:
   contents: write
   actions: write
-concurrency: sync-vplus-master
 
 jobs:
   sync:
     if: github.repository == 'MvCraK/moonlight-qt' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
+    concurrency: sync-vplus-master
+    # SYNC_TOKEN: personal access token for both repositories with contents, workflows
+    # and actions write access. Without it the sync still works, except that merges
+    # containing upstream workflow changes have to be pushed by hand.
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
           ref: master
+          token: ${{ secrets.SYNC_TOKEN || github.token }}
       - name: Merge the direct upstream
         env:
           GH_TOKEN: ${{ github.token }}
+          HAS_SYNC_TOKEN: ${{ secrets.SYNC_TOKEN != '' }}
+          UPSTREAM: qiin2333/moonlight-qt
         run: |
           set -euo pipefail
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git fetch --no-tags https://github.com/qiin2333/moonlight-qt.git refs/heads/master
+          git fetch --no-tags "https://github.com/$UPSTREAM.git" refs/heads/master
           source=$(git rev-parse FETCH_HEAD)
           if git merge-base --is-ancestor "$source" HEAD; then
             echo "master already contains upstream $source" >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          review() {
-            topic="sync/vplus-$source"
-            if git push origin "$source:refs/heads/$topic"; then
-              link="https://github.com/$GITHUB_REPOSITORY/compare/master...$topic?expand=1"
-            else
-              link="https://github.com/$GITHUB_REPOSITORY/compare/master...qiin2333:moonlight-qt:master?expand=1"
-            fi
-            echo "Manual integration required for upstream $source. [Review changes]($link)." >> "$GITHUB_STEP_SUMMARY"
+
+          # Write a manual-merge recipe to the run summary and fail the job.
+          report() {
+            {
+              echo "### $1"
+              echo "Upstream: https://github.com/$UPSTREAM/commit/$source"
+              echo
+              echo "$2"
+              echo '```'
+              echo "$3"
+              echo '```'
+              echo "Resolve locally:"
+              echo '```bash'
+              echo "git checkout master && git pull"
+              echo "git fetch --no-tags https://github.com/$UPSTREAM.git $source"
+              echo "git merge --no-ff --no-edit $source"
+              echo "git push origin master"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "::error::$1 ($UPSTREAM@$source)"
             exit 1
           }
+
           if ! git merge --no-ff --no-edit "$source"; then
+            conflicts=$(git diff --name-only --diff-filter=U)
             git merge --abort
-            review
+            report "Upstream changes conflict with \`master\`" "Conflicted files:" "$conflicts"
           fi
-          git push origin HEAD:refs/heads/master || review
-          # GitHub suppresses push-triggered runs for writes made by GITHUB_TOKEN.
-          gh workflow run build.yml --ref master
+
+          if [ "$HAS_SYNC_TOKEN" != true ]; then
+            # GITHUB_TOKEN cannot push commits that touch workflow files.
+            workflows=$(git log -m --format= --name-only "HEAD^1..$source" -- .github/workflows | sort -u)
+            if [ -n "$workflows" ]; then
+              report "Upstream changed workflow files; set SYNC_TOKEN or push \`master\` by hand" "Workflow files changed upstream:" "$workflows"
+            fi
+          fi
+
+          git push origin HEAD:refs/heads/master
+          # A SYNC_TOKEN push starts the build itself; a GITHUB_TOKEN push does not.
+          if [ "$HAS_SYNC_TOKEN" != true ]; then
+            gh workflow run build.yml --ref master
+          fi
+
+  # GitHub 会不加提示地停掉定时任务（两个仓库都发生过），所以互相检查：
+  # 对方超过 12 小时没跑过同步，就替它触发一次。
+  watchdog:
+    needs: sync
+    if: ${{ !cancelled() && github.repository == 'MvCraK/moonlight-qt' && github.ref == 'refs/heads/master' }}
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: ${{ secrets.SYNC_TOKEN }}
+          PEER: MvCraK/moonlight-android
+        run: |
+          set -euo pipefail
+          if [ -z "$GH_TOKEN" ]; then echo "::notice::SYNC_TOKEN is not set; skipping the peer check"; exit 0; fi
+          last=$(gh run list -R "$PEER" -w sync-vplus.yml -L 1 --json createdAt --jq '.[0].createdAt // "1970-01-01T00:00:00Z"')
+          if (( $(date +%s) - $(date -d "$last" +%s) > 12 * 3600 )); then
+            gh workflow run sync-vplus.yml -R "$PEER" --ref master
+            echo "Last sync of $PEER was $last; started one." >> "$GITHUB_STEP_SUMMARY"
+          fi

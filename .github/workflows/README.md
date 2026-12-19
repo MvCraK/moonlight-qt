@@ -64,7 +64,7 @@
 ### 发布版本
 推送到 `master` 或在 `master` 手动运行主工作流会触发正式发布。四个平台和检查任务全部成功后，CI 将产物上传到草稿，核对文件名及 SHA-256，再将其设为本仓库的最新版本。版本号使用 `6.6.<工作流运行编号>`。
 
-每小时由 `sync-vplus.yml` 检查直接上游 `qiin2333/moonlight-qt:master`。新提交通过普通合并保留本地开发历史。遇到冲突时，在任务摘要的比较链接中手动处理。
+每两小时由 `sync-vplus.yml` 检查直接上游 `qiin2333/moonlight-qt:master`。新提交通过普通合并保留本地开发历史。遇到冲突时任务失败，并在摘要中列出冲突文件和本地处理命令。
 
 发布 job 最后还会生成并上传签名的更新清单 `moonlight-vplus-update.json` 与
 `SHA256SUMS.txt`（清单最后上传，随后经公共 URL 自检签名）。这一步依赖仓库 secret：
@@ -111,6 +111,9 @@
 ### 密钥配置
 
 发布任务使用本仓库自动提供的 `GITHUB_TOKEN`，仅发布任务需要写入 Releases。
+
+- `SYNC_TOKEN`：同步上游用的个人访问令牌，需对本仓库和 `moonlight-android` 有 Contents、Workflows、Actions 写权限。
+  缺少时，含 workflow 改动的上游更新需要手动合并推送。
 
 ## 自定义配置
 
