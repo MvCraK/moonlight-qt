@@ -264,6 +264,10 @@ jobs:
         else
           BASE=$(git merge-base origin/master HEAD)
         fi
+        # FORK: 只检查本仓库相对上游改动的行。同步会带进上游未排版的代码，
+        # 不归这里管；重排它们只会让下次合并冲突。
+        git fetch --no-tags https://github.com/qiin2333/moonlight-qt.git refs/heads/master
+        BASE=$(git merge-base FETCH_HEAD HEAD)
         echo "格式检查基线: $BASE (event=$EVENT_NAME)"
         # Run the same preflight used by contributors before pushing.
         bash scripts/cpp-format.sh --check "$BASE"
