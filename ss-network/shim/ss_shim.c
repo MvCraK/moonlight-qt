@@ -72,7 +72,7 @@ extern intptr_t vss_udp_decrypt_view(const void *node, void *buf, size_t len, si
 struct flow
 {
     const void *node;
-    uint32_t prefix; /* destination /24 this socket is bound to */
+    uint32_t prefix;                /* destination /24 this socket is bound to */
     atomic_uint_fast32_t bypass_if; /* physical interface bound via IP_BOUND_IF / IP_UNICAST_IF */
     struct sockaddr_in server;
     size_t overhead;
@@ -257,7 +257,8 @@ static intptr_t seal(struct flow *f, const struct sockaddr_in *peer, const void 
                            out, cap);
 }
 
-/* Decrypts scratch[0..n) from `from` in place; writes payload offset to *offset and returns length. */
+/* Decrypts scratch[0..n) from `from` in place; writes payload offset to *offset and returns length.
+ */
 static intptr_t unseal(struct flow *f, const struct sockaddr_in *from, size_t fromlen, size_t n,
                        size_t *offset, struct sockaddr_in *source)
 {
@@ -375,7 +376,8 @@ static int send_direct(SOCKET s, struct flow *f, const struct sockaddr_in *peer,
         WSASetLastError(WSAEMSGSIZE);
         rc = SOCKET_ERROR;
     } else if (ctl && bypass_if == 0) {
-        /* Keep ancillary data (ENet's IP_PKTINFO source selection) when not forcing a physical IF. */
+        /* Keep ancillary data (ENet's IP_PKTINFO source selection) when not forcing a physical IF.
+         */
         WSABUF buf = { (ULONG)len, (CHAR *)out };
         WSAMSG copy = *ctl;
         copy.name = (LPSOCKADDR)&f->server;
@@ -606,7 +608,8 @@ static ssize_t send_direct(int fd, struct flow *f, const struct sockaddr_in *pee
         errno = EMSGSIZE;
         rc = -1;
     } else if (ctl && bypass_if == 0) {
-        /* Keep ancillary data (ENet's IP_PKTINFO source selection) when not forcing a physical IF. */
+        /* Keep ancillary data (ENet's IP_PKTINFO source selection) when not forcing a physical IF.
+         */
         struct iovec iov = { out, (size_t)len };
         struct msghdr copy = *ctl;
         copy.msg_name = (void *)&f->server;

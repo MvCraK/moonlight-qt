@@ -141,7 +141,8 @@ private:
     int m_PendingProbes = 0;
     quint64 m_ProbeGeneration = 0;
     qint64 m_ProbedAt = 0;
-    QVariantList m_Probes; // 3 slots matching activeNodesArray(): latency ms, -1 unreachable, -2 skipped
+    QVariantList
+        m_Probes; // 3 slots matching activeNodesArray(): latency ms, -1 unreachable, -2 skipped
     bool m_SystemVpnActive = false;
     quint32 m_BypassIfIndex = 0;
     QString m_BypassIfName;

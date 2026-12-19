@@ -101,8 +101,9 @@ bool parseRelayNodes(const QJsonObject& config, QJsonArray& relayOut, QString* e
 {
     relayOut = QJsonArray();
     const bool hasSingle = config.contains("homeRelay") && !config.value("homeRelay").isNull();
-    const bool hasSplit = (config.contains("homeRelayTcp") && !config.value("homeRelayTcp").isNull()) ||
-                          (config.contains("homeRelayUdp") && !config.value("homeRelayUdp").isNull());
+    const bool hasSplit =
+        (config.contains("homeRelayTcp") && !config.value("homeRelayTcp").isNull()) ||
+        (config.contains("homeRelayUdp") && !config.value("homeRelayUdp").isNull());
     if (!hasSingle && !hasSplit) {
         return true; // Relay config is optional.
     }
@@ -155,16 +156,16 @@ bool firstUsableIpv4(const QNetworkInterface& nic, quint32& outIp)
 bool isLocalVirtualOrInternalName(const QString& lowerName, const QString& lowerHuman)
 {
     static const QStringList prefixes = {
-        "lo", "bridge", "vmnet", "vmenet", "vnic", "docker", "veth",
-        "vboxnet", "awdl", "llw", "anpi", "ap", "pktap", "gif", "stf",
+        "lo",   "bridge", "vmnet", "vmenet", "vnic",  "docker", "veth", "vboxnet",
+        "awdl", "llw",    "anpi",  "ap",     "pktap", "gif",    "stf",
     };
     for (const QString& p : prefixes) {
         if (lowerName.startsWith(p))
             return true;
     }
     static const QStringList substrings = {
-        "vethernet", "hyper-v", "wsl", "vmware", "virtualbox", "parallels",
-        "bluetooth", "npcap", "loopback", "docker", "qemu",
+        "vethernet", "hyper-v", "wsl",      "vmware", "virtualbox", "parallels",
+        "bluetooth", "npcap",   "loopback", "docker", "qemu",
     };
     for (const QString& s : substrings) {
         if (lowerName.contains(s) || lowerHuman.contains(s))
@@ -189,9 +190,8 @@ bool isVpnInterface(const QNetworkInterface& nic, quint32 ipv4)
             return true;
     }
     static const QStringList vpnKeywords = {
-        "wintun", "flclash", "clash", "mihomo", "sing-box", "singbox",
-        "surge", "wireguard", "tailscale", "openvpn", "shadowrocket",
-        "nekoray", "vpn", "meta",
+        "wintun",    "flclash",   "clash",   "mihomo",       "sing-box", "singbox", "surge",
+        "wireguard", "tailscale", "openvpn", "shadowrocket", "nekoray",  "vpn",     "meta",
     };
     for (const QString& kw : vpnKeywords) {
         if (name.contains(kw) || human.contains(kw))
@@ -207,7 +207,8 @@ int scorePhysicalInterface(const QNetworkInterface& nic, quint32 ipv4)
     const auto flags = nic.flags();
     if (!flags.testFlag(QNetworkInterface::IsUp) || !flags.testFlag(QNetworkInterface::IsRunning))
         return -1;
-    if (flags.testFlag(QNetworkInterface::IsLoopBack) || flags.testFlag(QNetworkInterface::IsPointToPoint))
+    if (flags.testFlag(QNetworkInterface::IsLoopBack) ||
+        flags.testFlag(QNetworkInterface::IsPointToPoint))
         return -1;
     if (isFakeIp(ipv4) || isLinkLocalIp(ipv4))
         return -1;
@@ -428,9 +429,8 @@ QJsonArray SsNetwork::activeNodesArray() const
     const QJsonObject company = m_State.value("companyNode").toObject();
     if (company.isEmpty())
         return {};
-    const QJsonArray home = homeMode() == "relay"
-                                ? m_State.value("relayNodes").toArray()
-                                : m_State.value("directNodes").toArray();
+    const QJsonArray home = homeMode() == "relay" ? m_State.value("relayNodes").toArray()
+                                                  : m_State.value("directNodes").toArray();
     if (home.size() != 2)
         return {};
     return QJsonArray{ home.at(0), home.at(1), company };
@@ -617,8 +617,7 @@ void SsNetwork::refreshNetworkState()
         }
     }
 
-    const bool changedState = (vpn != m_SystemVpnActive) ||
-                              (bestIfIndex != m_BypassIfIndex) ||
+    const bool changedState = (vpn != m_SystemVpnActive) || (bestIfIndex != m_BypassIfIndex) ||
                               (bestIfName != m_BypassIfName);
     m_SystemVpnActive = vpn;
     m_BypassIfIndex = vpn ? bestIfIndex : 0;
@@ -955,78 +954,80 @@ void SsNetwork::fetchSubscriptionSlot(int slot, const QUrl& url, int redirectsLe
                          QNetworkRequest::ManualRedirectPolicy);
     request.setTransferTimeout(8000);
     QNetworkReply* reply = m_Nam->get(request);
-    connect(reply, &QNetworkReply::finished, this, [this, reply, slot, url, redirectsLeft, recordFetchError] {
-        reply->deleteLater();
-        const int code = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    connect(reply, &QNetworkReply::finished, this,
+            [this, reply, slot, url, redirectsLeft, recordFetchError] {
+                reply->deleteLater();
+                const int code = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
 
-        // Manually follow bounded HTTPS-only redirects.
-        if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
-            if (redirectsLeft <= 0) {
-                recordFetchError("errRedirectLimit");
-                if (--m_PendingFetches == 0)
-                    finishRefresh();
-                return;
-            }
-            QUrl loc = reply->attribute(QNetworkRequest::RedirectionTargetAttribute).toUrl();
-            if (!loc.isValid() || loc.isEmpty()) {
-                const QByteArray rawLoc = reply->rawHeader("Location").trimmed();
-                if (!rawLoc.isEmpty())
-                    loc = QUrl::fromEncoded(rawLoc);
-            }
-            if (!loc.isValid() || loc.isEmpty()) {
-                recordFetchError("errRedirectInvalid");
-                if (--m_PendingFetches == 0)
-                    finishRefresh();
-                return;
-            }
-            const QUrl nextUrl = url.resolved(loc);
-            if (!nextUrl.isValid() || nextUrl.host().isEmpty()) {
-                recordFetchError("errRedirectInvalid");
-                if (--m_PendingFetches == 0)
-                    finishRefresh();
-                return;
-            }
-            if (nextUrl.scheme() != "https") {
-                recordFetchError("errRedirectHttpsOnly");
-                if (--m_PendingFetches == 0)
-                    finishRefresh();
-                return;
-            }
-            fetchSubscriptionSlot(slot, nextUrl, redirectsLeft - 1);
-            return;
-        }
-
-        const QByteArray body = reply->read(kMaxConfigBytes + 1);
-        if (reply->error() != QNetworkReply::NoError) {
-            switch (reply->error()) {
-            case QNetworkReply::HostNotFoundError:
-                recordFetchError("errDns");
-                break;
-            case QNetworkReply::TimeoutError:
-            case QNetworkReply::OperationCanceledError:
-                recordFetchError("errTimeout");
-                break;
-            case QNetworkReply::SslHandshakeFailedError:
-                recordFetchError("errTls");
-                break;
-            default:
-                if (code >= 400) {
-                    recordFetchError("errHttpStatus", QString::number(code));
-                } else {
-                    recordFetchError("errGeneric");
+                // Manually follow bounded HTTPS-only redirects.
+                if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
+                    if (redirectsLeft <= 0) {
+                        recordFetchError("errRedirectLimit");
+                        if (--m_PendingFetches == 0)
+                            finishRefresh();
+                        return;
+                    }
+                    QUrl loc =
+                        reply->attribute(QNetworkRequest::RedirectionTargetAttribute).toUrl();
+                    if (!loc.isValid() || loc.isEmpty()) {
+                        const QByteArray rawLoc = reply->rawHeader("Location").trimmed();
+                        if (!rawLoc.isEmpty())
+                            loc = QUrl::fromEncoded(rawLoc);
+                    }
+                    if (!loc.isValid() || loc.isEmpty()) {
+                        recordFetchError("errRedirectInvalid");
+                        if (--m_PendingFetches == 0)
+                            finishRefresh();
+                        return;
+                    }
+                    const QUrl nextUrl = url.resolved(loc);
+                    if (!nextUrl.isValid() || nextUrl.host().isEmpty()) {
+                        recordFetchError("errRedirectInvalid");
+                        if (--m_PendingFetches == 0)
+                            finishRefresh();
+                        return;
+                    }
+                    if (nextUrl.scheme() != "https") {
+                        recordFetchError("errRedirectHttpsOnly");
+                        if (--m_PendingFetches == 0)
+                            finishRefresh();
+                        return;
+                    }
+                    fetchSubscriptionSlot(slot, nextUrl, redirectsLeft - 1);
+                    return;
                 }
-                break;
-            }
-        } else if (code < 200 || code > 299) {
-            recordFetchError("errHttpStatus", QString::number(code));
-        } else if (body.size() > kMaxConfigBytes) {
-            recordFetchError("errGeneric");
-        } else {
-            m_Fetched[slot] = body;
-        }
-        if (--m_PendingFetches == 0)
-            finishRefresh();
-    });
+
+                const QByteArray body = reply->read(kMaxConfigBytes + 1);
+                if (reply->error() != QNetworkReply::NoError) {
+                    switch (reply->error()) {
+                    case QNetworkReply::HostNotFoundError:
+                        recordFetchError("errDns");
+                        break;
+                    case QNetworkReply::TimeoutError:
+                    case QNetworkReply::OperationCanceledError:
+                        recordFetchError("errTimeout");
+                        break;
+                    case QNetworkReply::SslHandshakeFailedError:
+                        recordFetchError("errTls");
+                        break;
+                    default:
+                        if (code >= 400) {
+                            recordFetchError("errHttpStatus", QString::number(code));
+                        } else {
+                            recordFetchError("errGeneric");
+                        }
+                        break;
+                    }
+                } else if (code < 200 || code > 299) {
+                    recordFetchError("errHttpStatus", QString::number(code));
+                } else if (body.size() > kMaxConfigBytes) {
+                    recordFetchError("errGeneric");
+                } else {
+                    m_Fetched[slot] = body;
+                }
+                if (--m_PendingFetches == 0)
+                    finishRefresh();
+            });
 }
 
 void SsNetwork::finishRefresh()
