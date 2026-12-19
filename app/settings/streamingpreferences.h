@@ -4,6 +4,7 @@
 #include <QRect>
 #include <QQmlEngine>
 #include <QString>
+#include <optional>
 
 class QSettings;
 
@@ -18,6 +19,7 @@ public:
     getDefaultBitrate(int width, int height, int fps, bool yuv444);
 
     Q_INVOKABLE void save();
+    void savePlaybackVolume(int percent);
 
     void reload();
 
@@ -45,9 +47,38 @@ public:
         VCC_FORCE_H264,
         VCC_FORCE_HEVC,
         VCC_FORCE_HEVC_HDR_DEPRECATED, // Kept for backwards compatibility
-        VCC_FORCE_AV1
+        VCC_FORCE_AV1,
+        VCC_FORCE_PYROWAVE
     };
     Q_ENUM(VideoCodecConfig)
+
+    static int getPyrowaveBitrate(int width, int height, int fps, bool hdr);
+    int recommendedBitrateKbps() const;
+    Q_INVOKABLE int recommendedBitrateForDisplayMode(int width, int height, int fps) const;
+    Q_INVOKABLE static bool canFollowScreenResolution(const QSize& resolution,
+                                                      const QSize& decoderLimit, int scalePercent);
+    static QSize scaleStreamResolution(const QSize& resolution, int scalePercent);
+    int streamResolutionScalePercent() const
+    {
+        return streamResolutionScale ? streamResolutionScaleRatio : 100;
+    }
+    QSize streamResolutionForLaunch() const
+    {
+        return cliResolutionOverride.value_or(QSize(width, height));
+    }
+    int streamFpsForLaunch() const { return cliFpsOverride.value_or(fps); }
+    bool followsScreenResolutionForLaunch() const
+    {
+        return followScreenResolution && !cliResolutionOverride;
+    }
+    bool followsScreenFpsForLaunch() const { return followScreenFps && !cliFpsOverride; }
+    VideoCodecConfig selectedVideoCodec() const { return videoCodecConfig; }
+    void setVideoCodecConfig(VideoCodecConfig codec);
+    VideoCodecConfig legacyVideoCodecConfig() const;
+    bool pyrowaveRequested() const;
+    int bitrateForCodec(bool pyrowave) const;
+    void setBitrateForCodec(bool pyrowave, int kbps);
+    void setBitrateLaunchOverride(int kbps);
 
     enum VideoDecoderSelection
     {
@@ -68,6 +99,11 @@ public:
     };
     Q_ENUM(RendererSelection)
 
+    // Resolve requirements of the actual video format without modifying the
+    // saved preferences. Conventional formats retain the caller's selection.
+    static void resolveVideoPipeline(int videoFormat, VideoDecoderSelection& decoder,
+                                     RendererSelection& renderer);
+
     enum WindowMode
     {
         WM_FULLSCREEN,
@@ -83,6 +119,14 @@ public:
         UI_FULLSCREEN
     };
     Q_ENUM(UIDisplayMode)
+
+    enum CloseAction
+    {
+        CA_ASK,
+        CA_MINIMIZE_TO_TRAY,
+        CA_EXIT
+    };
+    Q_ENUM(CloseAction)
 
     enum BackgroundSource
     {
@@ -215,10 +259,11 @@ public:
     Q_PROPERTY(int width MEMBER width NOTIFY displayModeChanged)
     Q_PROPERTY(int height MEMBER height NOTIFY displayModeChanged)
     Q_PROPERTY(int fps MEMBER fps NOTIFY displayModeChanged)
+    Q_PROPERTY(bool followScreenResolution MEMBER followScreenResolution NOTIFY displayModeChanged)
+    Q_PROPERTY(bool followScreenFps MEMBER followScreenFps NOTIFY displayModeChanged)
     Q_PROPERTY(int bitrateKbps MEMBER bitrateKbps NOTIFY bitrateChanged)
     Q_PROPERTY(int fecPercentage MEMBER fecPercentage NOTIFY fecChanged)
     Q_PROPERTY(int fixedFecPercentage MEMBER fixedFecPercentage NOTIFY fixedFecChanged)
-    Q_PROPERTY(bool autoAdjustBitrate MEMBER autoAdjustBitrate NOTIFY autoAdjustBitrateChanged)
     Q_PROPERTY(bool enableSunshineAbr MEMBER enableSunshineAbr NOTIFY enableSunshineAbrChanged)
     Q_PROPERTY(bool ignoreAspectRatio MEMBER ignoreAspectRatio NOTIFY ignoreAspectRatioChanged)
     Q_PROPERTY(bool enableVsync MEMBER enableVsync NOTIFY enableVsyncChanged)
@@ -235,10 +280,22 @@ public:
     };
     Q_ENUM(MouseMode)
 
+    enum PointerRegionLockMode
+    {
+        PRL_AUTO = 0,
+        PRL_OFF = 1,
+        PRL_ALWAYS = 2,
+    };
+    Q_ENUM(PointerRegionLockMode)
+
     Q_PROPERTY(MouseMode mouseMode READ getMouseMode WRITE setMouseMode NOTIFY mouseModeChanged)
+    Q_PROPERTY(PointerRegionLockMode pointerRegionLockMode MEMBER pointerRegionLockMode NOTIFY
+                   pointerRegionLockModeChanged)
     Q_PROPERTY(bool absoluteTouchMode MEMBER absoluteTouchMode NOTIFY absoluteTouchModeChanged)
     Q_PROPERTY(bool enableNativeTouchpad MEMBER enableNativeTouchpad NOTIFY enableNativeTouchpadChanged)
     Q_PROPERTY(DualSenseHapticsMode dualSenseHapticsMode MEMBER dualSenseHapticsMode NOTIFY dualSenseHapticsModeChanged)
+    Q_PROPERTY(int dualSenseBtHapticsGain MEMBER dualSenseBtHapticsGain NOTIFY
+                   dualSenseBtHapticsGainChanged)
     Q_PROPERTY(bool framePacing MEMBER framePacing NOTIFY framePacingChanged)
     Q_PROPERTY(bool videoEnhancement MEMBER videoEnhancement NOTIFY videoEnhancementChanged)
     Q_PROPERTY(bool streamResolutionScale MEMBER streamResolutionScale NOTIFY streamResolutionScaleChanged)
@@ -256,7 +313,14 @@ public:
     Q_PROPERTY(bool detectNetworkBlocking MEMBER detectNetworkBlocking NOTIFY detectNetworkBlockingChanged)
     Q_PROPERTY(bool showPerformanceOverlay MEMBER showPerformanceOverlay NOTIFY showPerformanceOverlayChanged)
     Q_PROPERTY(AudioConfig audioConfig MEMBER audioConfig NOTIFY audioConfigChanged)
-    Q_PROPERTY(VideoCodecConfig videoCodecConfig MEMBER videoCodecConfig NOTIFY videoCodecConfigChanged)
+    Q_PROPERTY(VideoCodecConfig videoCodecConfig READ selectedVideoCodec WRITE setVideoCodecConfig
+                   NOTIFY videoCodecConfigChanged)
+    Q_PROPERTY(
+        int recommendedBitrateKbps READ recommendedBitrateKbps NOTIFY recommendedBitrateChanged)
+    Q_PROPERTY(bool pyrowaveAvailable READ pyrowaveAvailable CONSTANT)
+    Q_PROPERTY(bool pyrowaveForcedByEnvironment READ pyrowaveForcedByEnvironment CONSTANT)
+    Q_PROPERTY(bool pyrowaveColorOverridesCompatible READ pyrowaveColorOverridesCompatible NOTIFY
+                   pyrowaveCompatibilityChanged)
     Q_PROPERTY(bool enableHdr MEMBER enableHdr NOTIFY enableHdrChanged)
     Q_PROPERTY(HdrMode hdrMode MEMBER hdrMode NOTIFY hdrModeChanged)
     Q_PROPERTY(HdrBrightnessMode hdrBrightnessMode MEMBER hdrBrightnessMode NOTIFY hdrBrightnessModeChanged)
@@ -269,6 +333,7 @@ public:
     Q_PROPERTY(WindowMode windowMode MEMBER windowMode NOTIFY windowModeChanged)
     Q_PROPERTY(WindowMode recommendedFullScreenMode MEMBER recommendedFullScreenMode CONSTANT)
     Q_PROPERTY(UIDisplayMode uiDisplayMode MEMBER uiDisplayMode NOTIFY uiDisplayModeChanged)
+    Q_PROPERTY(CloseAction closeAction MEMBER closeAction NOTIFY closeActionChanged)
     Q_PROPERTY(bool rememberWindowPosition MEMBER rememberWindowPosition NOTIFY rememberWindowPositionChanged)
     Q_PROPERTY(BackgroundSource backgroundSource READ backgroundSource WRITE setBackgroundSource NOTIFY backgroundConfigurationChanged)
     Q_PROPERTY(QString backgroundImageApi READ backgroundImageApi WRITE setBackgroundImageApi NOTIFY backgroundConfigurationChanged)
@@ -278,6 +343,7 @@ public:
     Q_PROPERTY(bool swapMouseButtons MEMBER swapMouseButtons NOTIFY mouseButtonsChanged)
     Q_PROPERTY(bool swapWinAltKeys MEMBER swapWinAltKeys NOTIFY swapWinAltKeysChanged)
     Q_PROPERTY(bool muteOnFocusLoss MEMBER muteOnFocusLoss NOTIFY muteOnFocusLossChanged)
+    Q_PROPERTY(int packetSize MEMBER packetSize NOTIFY packetSizeChanged)
     Q_PROPERTY(bool backgroundGamepad MEMBER backgroundGamepad NOTIFY backgroundGamepadChanged)
     Q_PROPERTY(bool enableGamepadUiNavigation READ gamepadUiNavigationEnabled WRITE
                    setGamepadUiNavigationEnabled NOTIFY enableGamepadUiNavigationChanged)
@@ -293,6 +359,10 @@ public:
     Q_PROPERTY(bool autoUpdateCheck MEMBER autoUpdateCheck NOTIFY autoUpdateCheckChanged)
     Q_PROPERTY(bool usbForwardingEnabled MEMBER usbForwardingEnabled NOTIFY usbForwardingEnabledChanged)
     Q_PROPERTY(QStringList usbForwardingBoundDevices READ usbForwardingBoundDevices WRITE setUsbForwardingBoundDevices NOTIFY usbForwardingBoundDevicesChanged)
+    // macOS only: when false, files copied on the host are not downloaded to
+    // this client. Text/image clipboard sync is unaffected.
+    Q_PROPERTY(bool fileClipboardSyncEnabled MEMBER fileClipboardSyncEnabled NOTIFY
+                   fileClipboardSyncChanged)
 
     Q_INVOKABLE bool retranslate();
 
@@ -303,10 +373,13 @@ public:
     int width;
     int height;
     int fps;
+    bool followScreenResolution;
+    bool followScreenFps;
+    std::optional<QSize> cliResolutionOverride;
+    std::optional<int> cliFpsOverride;
     int bitrateKbps;
     int fecPercentage;
     int fixedFecPercentage;
-    bool autoAdjustBitrate;
     bool enableSunshineAbr;
     bool ignoreAspectRatio;
     bool enableVsync;
@@ -316,19 +389,29 @@ public:
     bool enableMdns;
     bool quitAppAfter;
     MouseMode mouseMode;
+    bool mouseModeShortcutHintShown;
+    PointerRegionLockMode pointerRegionLockMode;
     MouseMode getMouseMode() const { return mouseMode; }
     void setMouseMode(MouseMode mode);
     void setMouseModeLaunchOverride(MouseMode mode);
+    void setMouseModeShortcutHintShown(bool shown);
     static MouseMode loadMouseMode(const QSettings& settings);
     static void saveMouseMode(QSettings& settings, MouseMode mode);
+    static bool loadMouseModeShortcutHintShown(const QSettings& settings);
+    static void saveMouseModeShortcutHintShown(QSettings& settings, bool shown);
     static bool isAbsoluteMouseMode(MouseMode mode) { return mode != MM_RELATIVE; }
     static MouseMode toggleMouseInputMode(MouseMode mode, MouseMode& lastAbsoluteMode);
     static MouseMode toggleMouseCursorMode(MouseMode mode);
     static bool showHostCursorLocally(MouseMode mode, bool hostSupportsCursor,
                                       bool hostCursorVisible);
+    static bool shouldLockPointerRegion(MouseMode mode, PointerRegionLockMode lockMode,
+                                        bool defaultFullscreenLock);
     bool absoluteTouchMode;
     bool enableNativeTouchpad;
     DualSenseHapticsMode dualSenseHapticsMode;
+    // Gain in percent (50-400) for physical haptics on a Bluetooth DualSense,
+    // applied when the PCM is reduced to the controller's 8-bit samples.
+    int dualSenseBtHapticsGain;
     bool framePacing;
     bool videoEnhancement;
     bool streamResolutionScale;
@@ -347,6 +430,7 @@ public:
     bool swapMouseButtons;
     bool swapWinAltKeys;
     bool muteOnFocusLoss;
+    int playbackVolume;
     bool backgroundGamepad;
     bool enableGamepadUiNavigation;
     GamepadQuitCombo gamepadQuitCombo;
@@ -359,6 +443,9 @@ public:
     int packetSize;
     AudioConfig audioConfig;
     VideoCodecConfig videoCodecConfig;
+    bool pyrowaveAvailable() const;
+    bool pyrowaveForcedByEnvironment() const;
+    bool pyrowaveColorOverridesCompatible() const;
     bool enableHdr;
     HdrMode hdrMode;
     HdrBrightnessMode hdrBrightnessMode;
@@ -370,6 +457,7 @@ public:
     WindowMode windowMode;
     WindowMode recommendedFullScreenMode;
     UIDisplayMode uiDisplayMode;
+    CloseAction closeAction;
     bool rememberWindowPosition;
     Language language;
     CaptureSysKeysMode captureSysKeysMode;
@@ -378,6 +466,7 @@ public:
     OverlayMenuPosition overlayMenuPosition;
     bool autoUpdateCheck;
     bool usbForwardingEnabled;
+    bool fileClipboardSyncEnabled;
     RendererSelection rendererSelection;
 
 signals:
@@ -385,7 +474,6 @@ signals:
     void bitrateChanged();
     void fecChanged();
     void fixedFecChanged();
-    void autoAdjustBitrateChanged();
     void enableSunshineAbrChanged();
     void ignoreAspectRatioChanged();
     void enableVsyncChanged();
@@ -396,11 +484,15 @@ signals:
     void enableMdnsChanged();
     void quitAppAfterChanged();
     void mouseModeChanged();
+    void pointerRegionLockModeChanged();
     void absoluteTouchModeChanged();
     void enableNativeTouchpadChanged();
     void dualSenseHapticsModeChanged();
+    void dualSenseBtHapticsGainChanged();
     void audioConfigChanged();
     void videoCodecConfigChanged();
+    void recommendedBitrateChanged();
+    void pyrowaveCompatibilityChanged();
     void enableHdrChanged();
     void hdrModeChanged();
     void hdrBrightnessModeChanged();
@@ -408,6 +500,7 @@ signals:
     void enableYUV444Changed();
     void videoDecoderSelectionChanged();
     void uiDisplayModeChanged();
+    void closeActionChanged();
     void rememberWindowPositionChanged();
     void backgroundConfigurationChanged();
     void backgroundOverlayOpacityChanged();
@@ -431,6 +524,7 @@ signals:
     void mouseButtonsChanged();
     void swapWinAltKeysChanged();
     void muteOnFocusLossChanged();
+    void packetSizeChanged();
     void backgroundGamepadChanged();
     void enableGamepadUiNavigationChanged();
     void gamepadQuitComboChanged();
@@ -446,12 +540,19 @@ signals:
     void autoUpdateCheckChanged();
     void usbForwardingEnabledChanged();
     void usbForwardingBoundDevicesChanged();
+    void fileClipboardSyncChanged();
     void rendererSelectionChanged();
 
 private:
     explicit StreamingPreferences(QQmlEngine *qmlEngine);
 
     QString getSuffixFromLanguage(Language lang);
+    int calculateRecommendedBitrate(int width, int height, int fps, bool pyrowave) const;
+    std::optional<int> m_BitrateLaunchOverride;
+
+    // bitrateKbps holds the active profile. Keep the inactive family separate.
+    int m_LegacyBitrateKbps = 0;
+    int m_PyrowaveBitrateKbps = 0;
 
     QStringList m_UsbForwardingBoundDevices;
 

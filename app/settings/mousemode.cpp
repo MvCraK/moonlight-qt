@@ -4,6 +4,7 @@
 
 namespace {
 constexpr auto mouseModeKey = "mouseMode";
+constexpr auto mouseModeShortcutHintKey = "mouseModeShortcutHintShown";
 constexpr auto legacyAbsoluteKey = "mouseacceleration";
 constexpr auto legacyLocalCursorKey = "showLocalCursor";
 }
@@ -38,6 +39,26 @@ void StreamingPreferences::saveMouseMode(QSettings& settings, MouseMode mode)
     settings.setValue(legacyLocalCursorKey, mode == MM_ABSOLUTE_LOCAL);
 }
 
+bool StreamingPreferences::loadMouseModeShortcutHintShown(const QSettings& settings)
+{
+    return settings.value(mouseModeShortcutHintKey, false).toBool();
+}
+
+void StreamingPreferences::saveMouseModeShortcutHintShown(QSettings& settings, bool shown)
+{
+    settings.setValue(mouseModeShortcutHintKey, shown);
+}
+
+void StreamingPreferences::setMouseModeShortcutHintShown(bool shown)
+{
+    if (mouseModeShortcutHintShown == shown) {
+        return;
+    }
+    mouseModeShortcutHintShown = shown;
+    // A stream may persist this from its input thread; write only this key.
+    QSettings().setValue(mouseModeShortcutHintKey, shown);
+}
+
 StreamingPreferences::MouseMode
 StreamingPreferences::toggleMouseInputMode(MouseMode mode, MouseMode& lastAbsoluteMode)
 {
@@ -60,4 +81,21 @@ bool StreamingPreferences::showHostCursorLocally(MouseMode mode, bool hostSuppor
                                                  bool hostCursorVisible)
 {
     return mode == MM_ABSOLUTE_LOCAL && (!hostSupportsCursor || hostCursorVisible);
+}
+
+bool StreamingPreferences::shouldLockPointerRegion(MouseMode mode, PointerRegionLockMode lockMode,
+                                                   bool defaultFullscreenLock)
+{
+    if (!isAbsoluteMouseMode(mode)) {
+        return defaultFullscreenLock;
+    }
+    switch (lockMode) {
+    case PRL_OFF:
+        return false;
+    case PRL_ALWAYS:
+        return true;
+    case PRL_AUTO:
+    default:
+        return defaultFullscreenLock;
+    }
 }

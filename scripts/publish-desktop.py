@@ -14,7 +14,7 @@ def gh(*args):
 def publish(directory, version, sha):
     tag = f"v{version}"
     prefix = "Moonlight-VPlus-"
-    names = {f"{prefix}{version}-arm64.dmg", f"{prefix}SteamLink-{version}.zip"}
+    names = {f"{prefix}{version}-universal.dmg", f"{prefix}SteamLink-{version}.zip"}
     for arch in ("x86_64", "aarch64"):
         image = f"{prefix}{version}-{arch}.AppImage"
         names.update([image, image + ".zsync"])

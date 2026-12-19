@@ -15,6 +15,7 @@
 #include <QByteArray>
 #include <QHash>
 #include <QSet>
+#include <QVariantList>
 
 #include <atomic>
 #ifdef HAS_QT_SDL_WAYLAND_BRIDGE
@@ -145,7 +146,7 @@ public:
 
     ~SdlInputHandler();
 
-    void setWindow(SDL_Window* window);
+    void setWindow(SDL_Window* window, bool videoStretched);
 
 #ifdef HAS_QT_SDL_WAYLAND_BRIDGE
     void setWaylandWindowCoordinateMetrics(WaylandWindowMetrics::CoordinateMetrics metrics);
@@ -234,8 +235,6 @@ public:
 
     void setCaptureActive(bool active);
 
-    bool isMouseInVideoRegion(int mouseX, int mouseY, int windowWidth = -1, int windowHeight = -1);
-
     void updateKeyboardGrabState();
 
     void updatePointerRegionLock();
@@ -272,6 +271,11 @@ public:
 
     // 公开 performSpecialKeyCombo 以便从悬浮菜单调用
     void performSpecialKeyCombo(KeyCombo combo);
+    KeyCombo matchSpecialKeyCombo(const SDL_KeyboardEvent& event) const;
+    static QVariantList streamingKeyboardShortcuts(bool hasDesktopEnvironment);
+    static QString gamepadQuitComboText(GamepadUiStyle style,
+                                        StreamingPreferences::GamepadQuitCombo combo,
+                                        bool swapFaceButtons);
 
     // The Sunshine shortcut needs actual modifier key events, not only the
     // modifier bitmask. Only the overlay invokes this synthetic chord.
@@ -279,10 +283,9 @@ public:
 
     void showMouseModeNotification(bool includeMouseMode, int cursorResult);
 
-    // The first relative capture may happen at startup or on a windowed click.
-    void showRelativeOverlayHintIfNeeded();
-
-    bool appendRelativeOverlayHint(QString& message);
+    // Session calls this when the launch warning already taught the toggle
+    // shortcut, so in-stream notices start condensed.
+    void setMouseModeShortcutHintShown(bool shown) { m_MouseModeShortcutHintShown = shown; }
 
     // Toggle gamepad mouse emulation for the first connected gamepad
     bool toggleGamepadMouseEmulation();
@@ -307,6 +310,7 @@ public:
 
     // Update the gamepad mouse setting at runtime
     void setGamepadMouse(bool enabled) { m_GamepadMouse = enabled; }
+    SDL_Rect getVideoRegion(int windowWidth, int windowHeight) const;
 
 private:
     bool isAbsoluteMouseMode() const
@@ -314,6 +318,8 @@ private:
         return StreamingPreferences::isAbsoluteMouseMode(m_MouseMode);
     }
     void getWindowCoordinateSize(int* width, int* height) const;
+    SDL_Rect getVideoRegion() const;
+    static bool isMouseInVideoRegion(int mouseX, int mouseY, const SDL_Rect& region);
 
     qreal getRemoteCursorScale() const;
 
@@ -328,7 +334,8 @@ private:
 
     void handleAbsoluteFingerEvent(SDL_TouchFingerEvent* event);
 
-    void emulateAbsoluteFingerEvent(SDL_TouchFingerEvent* event);
+    void emulateAbsoluteFingerEvent(SDL_TouchFingerEvent* event, SDL_Point position,
+                                    const SDL_Rect& region);
 
     void disableTouchFeedback();
     static bool isPenTouchDevice(SDL_TouchID touchId);
@@ -458,6 +465,7 @@ private:
     bool m_PendingMouseButtonsAllUpOnVideoRegionLeave;
     bool m_PointerRegionLockActive;
     bool m_PointerRegionLockToggledByUser;
+    StreamingPreferences::PointerRegionLockMode m_PointerRegionLockMode;
 
     int m_GamepadMask;
     GamepadState m_GamepadState[MAX_GAMEPADS];
@@ -471,9 +479,10 @@ private:
     StreamingPreferences::CaptureSysKeysMode m_CaptureSystemKeysMode;
     StreamingPreferences::MouseMode m_MouseMode;
     StreamingPreferences::MouseMode m_LastAbsoluteMouseMode;
+    bool m_VideoStretched = false;
     bool m_HostCursorHintShown = false;
     bool m_CursorFallbackHintShown = false;
-    bool m_OverlayShortcutHintShown = false;
+    bool m_MouseModeShortcutHintShown = false;
     std::atomic<int> m_LocalCursorMode;
     bool m_RemoteCursorVisible;
     SDL_Cursor* m_RemoteCursor;
@@ -488,12 +497,7 @@ private:
     // 隐藏的去抖定时器。见 updateRemoteCursorVisibility()。
     SDL_TimerID m_RemoteCursorHideTimer;
 
-    struct {
-        KeyCombo keyCombo;
-        SDL_Keycode keyCode;
-        SDL_Scancode scanCode;
-        bool enabled;
-    } m_SpecialKeyCombos[KeyComboMax];
+    const bool m_HasDesktopEnvironment;
 
     SDL_TouchFingerEvent m_LastTouchDownEvent;
     SDL_TouchFingerEvent m_LastTouchUpEvent;
