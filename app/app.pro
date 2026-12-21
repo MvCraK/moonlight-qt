@@ -310,6 +310,7 @@ SOURCES += \
     path.cpp \
     settings/mappingmanager.cpp \
     gui/sdlgamepadkeynavigation.cpp \
+    gui/shortcuttext.cpp \
     gui/windowplacement.cpp \
     gui/windowsdisplaygeometry.cpp \
     gui/windowswindowchrome.cpp \
