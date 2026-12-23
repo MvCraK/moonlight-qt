@@ -10,9 +10,7 @@ on:
           - macos-15
           - macos-26
         default: macos-15
-  schedule:
-    # One independent native build per week, away from the top of the hour.
-    - cron: '17 3 * * 2'
+  # FORK: 去掉上游每周一次的定时验证，减少 fork 的运行量，只保留手动触发。
 
 permissions:
   contents: read
