@@ -314,8 +314,10 @@ SOURCES += \
     gui/windowplacement.cpp \
     gui/windowsdisplaygeometry.cpp \
     gui/windowswindowchrome.cpp \
+    gui/perfstatspreview.cpp \
     streaming/video/overlaymanager.cpp \
     streaming/video/overlaymenupanel.cpp \
+    streaming/video/overlaystatsbar.cpp \
     streaming/audio/systemvolume.cpp \
     streaming/audio/systemvolumecontroller.cpp \
     streaming/video/overlaybuttonposition.cpp \
@@ -333,6 +335,7 @@ SOURCES += \
 
 HEADERS += \
     versionutils.h \
+    gui/perfstatspreview.h \
     backend/pairedcertificate.h \
     SDL_compat.h \
     backend/nvaddress.h \
@@ -406,6 +409,9 @@ HEADERS += \
     gui/windowswindowchrome.h \
     streaming/video/overlaymanager.h \
     streaming/video/overlaymenupanel.h \
+    streaming/video/overlaystatsbar.h \
+    streaming/video/perfstatscatalog.h \
+    streaming/video/perfstatssample.h \
     streaming/video/overlaybuttonposition.h \
     streaming/video/overlayeventwakestate.h \
     streaming/video/overlaywindowpolicy.h \
